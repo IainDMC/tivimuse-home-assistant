@@ -14,6 +14,7 @@ from PIL import Image
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.tivimuse.api import DeviceUnavailable
+from custom_components.tivimuse.companion import CompanionStream, companion_state
 from custom_components.tivimuse.const import CONF_TOKEN, DOMAIN
 from custom_components.tivimuse.display_controls import BUTTONS, NUMBERS, SELECTS, SENSORS, SWITCHES
 
@@ -627,10 +628,16 @@ async def test_foreground_idle_tivimuse_uses_bundled_app_icon_not_stale_channel(
     from custom_components.tivimuse.brand_artwork import APP_ICON_URL
 
     entry, player = combined
-    entry.runtime_data.coordinator.async_set_updated_data({
-        **NATIVE, "state": "idle", "foreground": True, "channel_id": None,
-        "logo_available": False, "programme": None,
-    })
+    entry.runtime_data.coordinator.async_set_updated_data(
+        {
+            **NATIVE,
+            "state": "idle",
+            "foreground": True,
+            "channel_id": None,
+            "logo_available": False,
+            "programme": None,
+        }
+    )
     await hass.async_block_till_done()
     assert player.media_image_url == APP_ICON_URL
     assert not hass.states.get(DISPLAY).attributes.get("media_title")
@@ -664,9 +671,16 @@ async def test_channel_handoff_keeps_previous_metadata_and_icon_until_next_ready
         await player._native_art_task
         previous_url = player.media_image_url
         previous_title = player.media_title
-        next_channel = {**NATIVE, "channel_id": "tmc1:next", "channel": "Next channel",
-                        "logo_available": True, "programme": {"title": "Next show"}}
-        entry.runtime_data.coordinator.async_set_updated_data({**next_channel, "state": "buffering"})
+        next_channel = {
+            **NATIVE,
+            "channel_id": "tmc1:next",
+            "channel": "Next channel",
+            "logo_available": True,
+            "programme": {"title": "Next show"},
+        }
+        entry.runtime_data.coordinator.async_set_updated_data(
+            {**next_channel, "state": "buffering"}
+        )
         await entered.wait()
         assert player.media_image_url == previous_url
         assert player.media_title == previous_title
@@ -674,21 +688,66 @@ async def test_channel_handoff_keeps_previous_metadata_and_icon_until_next_ready
         assert player.media_image_url == previous_url
         assert player.media_title == previous_title
         data, _ = await player.async_get_media_image()
-        assert Image.open(BytesIO(data)).getpixel((256,256)) == (255,0,0,255)
+        assert Image.open(BytesIO(data)).getpixel((256, 256)) == (255, 0, 0, 255)
         release.set()
         await player._native_art_task
         assert player.media_title == "Next show"
         assert player.media_image_url != previous_url
         data, _ = await player.async_get_media_image()
-        assert Image.open(BytesIO(data)).getpixel((256,256)) == (0,0,255,255)
+        assert Image.open(BytesIO(data)).getpixel((256, 256)) == (0, 0, 255, 255)
 
 
 async def test_playing_channel_without_logo_does_not_use_app_icon(hass, combined):
     entry, player = combined
     from custom_components.tivimuse.brand_artwork import APP_ICON_URL
 
-    entry.runtime_data.coordinator.async_set_updated_data({**NATIVE, "logo_available": False, "foreground": True})
+    entry.runtime_data.coordinator.async_set_updated_data(
+        {**NATIVE, "logo_available": False, "foreground": True}
+    )
     await hass.async_block_till_done()
     assert player.media_image_url is None
     assert player.media_image_url != APP_ICON_URL
     assert player.media_title == "Native programme"
+
+
+async def test_companion_selects_foreground_session_and_does_not_fall_back_to_cast(hass, combined):
+    _, player = combined
+    player._companion = CompanionStream(hass, "192.0.2.1", 42992, "test-key", player._changed)
+
+    def packet(package, title):
+        return companion_state(
+            {
+                "protocol": 1,
+                "package": package,
+                "title": title,
+                "state": "paused",
+                "position_ms": 90000,
+                "duration_ms": 900000,
+                "updated_at_ms": dt_util.utcnow().timestamp() * 1000,
+                "actions": 263,
+            },
+            SOURCE,
+        )
+
+    player._companion.states = {
+        "com.nuvio.tv": packet("com.nuvio.tv", "Nuvio programme"),
+        "au.net.abc.iview": packet("au.net.abc.iview", "iview programme"),
+    }
+    player._companion.connected = True
+    foreground(hass, "au.net.abc.iview")
+    playback(hass, "AndroidNativeApp", "Stale Cast programme")
+    await hass.async_block_till_done()
+    assert player.media_title == "iview programme"
+    assert player.state == "paused"
+    assert player.media_position == 90
+    assert player.media_duration == 900
+    foreground(hass, "com.nuvio.tv")
+    await hass.async_block_till_done()
+    assert player.media_title == "Nuvio programme"
+    player._companion.connected = False
+    player._companion.states = {}
+    player._changed()
+    await hass.async_block_till_done()
+    assert player.media_title == ""
+    assert player.media_position == 0
+    assert player.state == "idle"

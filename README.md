@@ -1,3 +1,9 @@
+## TiviMuse Companion (optional, version 0.6.0)
+
+For native apps such as Nuvio, SmartTube and ABC iview, the optional **TiviMuse Companion** observes Android media sessions and sends event updates over a persistent authenticated LAN connection. Cast is not used when companion mode is enabled. Apps must publish an Android media session to provide metadata. Individual-app hardware support is verified separately from integration unit tests.
+
+Download **TiviMuse-Companion-0.1.0.apk** from this repository's release assets (also in `downloads/`). Setup and permission details: [Companion instructions](companion-android/README.md). The TV app keeps supplying its own guide and logos. Your existing combined Remote 3 entity and its controls remain in place.
+
 # TiviMuse for Home Assistant
 
 A local-push Home Assistant media player for TiviMuse on Android TV. Browse playlists and categories, select an exact channel, display live programme information, and control playback without reading the TV screen.

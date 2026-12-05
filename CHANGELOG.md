@@ -1,3 +1,10 @@
+## 0.6.0
+
+- Optional event-driven TiviMuse Companion source for Android media sessions, without Cast or repeated media polling.
+- Supports native apps with MediaSession metadata, authenticated playback controls, multiple retained sessions and foreground selection.
+- Clears metadata on disconnect, carries duration/position timestamps, and proxies authenticated bitmap artwork.
+- Includes standalone companion source, pairing instructions and the personal-install APK.
+
 ## 0.5.6
 
 - Keep the previous channel's programme information and ready logo during a channel change, then promote the next channel's metadata and artwork together.

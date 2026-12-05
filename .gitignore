@@ -5,3 +5,7 @@ __pycache__/
 .venv/
 *.zip
 .env
+companion-android/.gradle/
+companion-android/.kotlin/
+companion-android/app/build/
+companion-android/local.properties

@@ -97,6 +97,15 @@ class DisplayOptionsFlow(config_entries.OptionsFlow):
         errors = {}
         if user_input is not None:
             parsed = dict(user_input)
+            if (
+                parsed.get("companion_enabled")
+                and len(
+                    parsed.get("companion_token")
+                    or self.config_entry.options.get("companion_token", "")
+                )
+                < 32
+            ):
+                errors["base"] = "invalid_companion"
             for key in ("app_names", "app_logos", "app_artwork_profiles"):
                 field = f"{key}_json"
                 if field in parsed:
@@ -113,7 +122,11 @@ class DisplayOptionsFlow(config_entries.OptionsFlow):
                         errors["base"] = "invalid_display_json"
             if user_input.get("combined_display"):
                 registry = er.async_get(self.hass)
-                for name in ("source_entity", "app_entity"):
+                for name in (
+                    ("app_entity",)
+                    if user_input.get("companion_enabled")
+                    else ("source_entity", "app_entity")
+                ):
                     entity_id = user_input.get(name)
                     entity = registry.async_get(entity_id) if entity_id else None
                     if (
@@ -178,6 +191,13 @@ class DisplayOptionsFlow(config_entries.OptionsFlow):
             )
         )
         fields = {
+            vol.Required("companion_enabled", default=values.get("companion_enabled", False)): bool,
+            vol.Optional("companion_port", default=values.get("companion_port", 42992)): vol.All(
+                vol.Coerce(int), vol.Range(min=1024, max=65535)
+            ),
+            vol.Optional("companion_token"): selector.TextSelector(
+                selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+            ),
             vol.Required("combined_display", default=values.get("combined_display", False)): bool,
             vol.Optional("source_entity"): entity_selector,
             vol.Optional("app_entity"): entity_selector,

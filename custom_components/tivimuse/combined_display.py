@@ -23,6 +23,7 @@ from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
 from .brand_artwork import APP_ICON_URL, app_icon
+from .companion import CompanionStream
 from .const import DOMAIN
 from .display_artwork import (
     app_kind,
@@ -67,7 +68,7 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
     def __init__(self, native, entry):
         self.native = native
         self.options = entry.options
-        self._source_id = self.options["source_entity"]
+        self._source_id = self.options.get("source_entity") or self.options["app_entity"]
         self._app_id = self.options["app_entity"]
         self._attr_unique_id = f"{entry.unique_id}_remote3_display"
         self._attr_device_info = {"identifiers": {(DOMAIN, entry.unique_id)}}
@@ -89,8 +90,22 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
         self._native_display_key = None
         self._native_display_revision = 0
         self._native_logo_failed_key = None
+        self._companion = (
+            CompanionStream(
+                getattr(native, "hass", None),
+                entry.data["host"],
+                self.options.get("companion_port", 42992),
+                self.options.get("companion_token", ""),
+                self._changed,
+            )
+            if self.options.get("companion_enabled")
+            else None
+        )
 
     async def async_added_to_hass(self):
+        if self._companion:
+            self._companion.hass = self.hass
+            self._companion.start()
         self.async_on_remove(
             async_track_state_change_event(
                 self.hass,
@@ -111,6 +126,8 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
             self.async_write_ha_state()
 
     def _cancel_artwork(self):
+        if self._companion:
+            self._companion.close()
         if self._art_task:
             self._art_task.cancel()
             self._art_task = None
@@ -137,12 +154,24 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
             or app_kind(attrs.get("source"))
             or app_kind(attrs.get("app_name"))
         )
+        if kind is None and self._companion:
+            if (attrs.get("app_id") or attrs.get("source")) in self._companion.states:
+                kind = "other"
         return (
             None if kind == "tivimuse" and not self.options.get("tivimuse_enabled", True) else kind
         )
 
     @property
     def _source(self):
+        if self._companion:
+            source = self._companion.states.get(self.app_id) if self._companion.connected else None
+            if (
+                source
+                and self._kind != "tivimuse"
+                and source.attributes.get("app_id") == self.app_id
+            ):
+                return source
+            return None
         state = self.hass.states.get(self._source_id)
         if (
             not state
@@ -164,7 +193,11 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
 
     def _attribute(self, name):
         if self._kind == "tivimuse":
-            return self._native_display["values"].get(name) if self.native.available and self._native_display else None
+            return (
+                self._native_display["values"].get(name)
+                if self.native.available and self._native_display
+                else None
+            )
         source = self._source
         return source.attributes.get(name) if source else None
 
@@ -190,6 +223,8 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
 
     @property
     def app_name(self):
+        if self._kind == "other" and self._companion and self._source:
+            return self._source.attributes.get("app_name") or self.app_id
         state = self._foreground
         raw = (
             (
@@ -289,12 +324,12 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
 
     @property
     def volume_level(self):
-        state = self.hass.states.get(self._source_id)
+        state = self.hass.states.get(self._app_id if self._companion else self._source_id)
         return state.attributes.get("volume_level") if state else None
 
     @property
     def is_volume_muted(self):
-        state = self.hass.states.get(self._source_id)
+        state = self.hass.states.get(self._app_id if self._companion else self._source_id)
         return state.attributes.get("is_volume_muted") if state else None
 
     @property
@@ -318,7 +353,7 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
                     else 0
                 )
             )
-        source = self.hass.states.get(self._source_id)
+        source = self.hass.states.get(self._app_id if self._companion else self._source_id)
         device = (
             MediaPlayerEntityFeature(source.attributes.get("supported_features", 0))
             & DEVICE_CONTROLS
@@ -334,7 +369,10 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
     @property
     def extra_state_attributes(self):
         if self._kind == "tivimuse" and self.native.available:
-            data = {**(self._native_display["extra"] if self._native_display else {}), "display_app": "TiviMuse"}
+            data = {
+                **(self._native_display["extra"] if self._native_display else {}),
+                "display_app": "TiviMuse",
+            }
             if not self.options.get("show_next_program", True):
                 data.pop("next_programme", None)
             return data
@@ -347,6 +385,7 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
         return {
             "display_app": self.app_name,
             "nuvio_content_type": content_type,
+            "companion_connected": self._companion.connected if self._companion else False,
         }
 
     def _artwork_key(self):
@@ -369,7 +408,9 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
     def _native_image_key(self):
         if self._kind != "tivimuse" or not self.native.available or self.native.state not in ACTIVE:
             return None
-        if not self.native.media_content_id or not self.native.coordinator.data.get("logo_available"):
+        if not self.native.media_content_id or not self.native.coordinator.data.get(
+            "logo_available"
+        ):
             return None
         url = self.native.media_image_url
         return (
@@ -403,6 +444,8 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
         )
 
     def _art_preferences(self):
+        if self._kind == "other":
+            return ("source_artwork", "app_logo")
         marker = f"{self.app_id or ''} {self.app_name or ''}".casefold()
         for match, profile in self.options.get("app_artwork_profiles", {}).items():
             if str(match).casefold() in marker:
@@ -463,15 +506,24 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
             self._native_display = self._native_display_image = self._native_display_key = None
             return
         channel = raw.get("channel_id")
-        changing = self._native_display and channel and channel != self._native_display["channel_id"]
-        if self._native_display and (self.native.state == "buffering" or raw.get("state") == "error" or
-                (raw.get("state") == "idle" and changing)):
+        changing = (
+            self._native_display and channel and channel != self._native_display["channel_id"]
+        )
+        if self._native_display and (
+            self.native.state == "buffering"
+            or raw.get("state") == "error"
+            or (raw.get("state") == "idle" and changing)
+        ):
             return
         if self.native.state not in ("playing", "paused"):
             self._native_display = self._native_display_image = self._native_display_key = None
             return
         key = self._native_image_key()
-        if key and key != self._native_logo_failed_key and (key != self._native_art_key or not self._native_art_image):
+        if (
+            key
+            and key != self._native_logo_failed_key
+            and (key != self._native_art_key or not self._native_art_image)
+        ):
             return
         image = self._native_art_image if key else None
         if key != self._native_display_key or image != self._native_display_image:
@@ -480,8 +532,16 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
         self._native_display_image = image
         self._native_display = {
             "channel_id": channel,
-            "values": {name: getattr(self.native, name, None) for name in (
-                "media_title", "media_artist", "media_album_name", "media_content_id", "media_content_type")},
+            "values": {
+                name: getattr(self.native, name, None)
+                for name in (
+                    "media_title",
+                    "media_artist",
+                    "media_album_name",
+                    "media_content_id",
+                    "media_content_type",
+                )
+            },
             "programme": deepcopy(raw.get("programme")),
             "extra": deepcopy(self.native.extra_state_attributes),
         }
@@ -680,12 +740,14 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
         return self.media_image_local if url and url.startswith("tivimuse://") else url or ""
 
     async def async_get_media_image(self, width=None, height=None):
+        url = self.media_image_url
+        if self._companion and url and url.startswith("tivimuse://companion/"):
+            package, revision = url.removeprefix("tivimuse://companion/").split("/", 1)
+            return await self._companion.image(package, revision)
         if self.media_image_url == APP_ICON_URL:
             return await self.hass.async_add_executor_job(app_icon)
         if self._kind == "tivimuse":
-            return (
-                self._native_display_image or (None, None)
-            )
+            return self._native_display_image or (None, None)
         if self._art_key == self._artwork_key() and self._art_image:
             return self._art_image
         url = self.media_image_url
@@ -711,7 +773,10 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
             "turn_off",
         ):
             await self.hass.services.async_call(
-                "media_player", service, {"entity_id": self._source_id, **data}, blocking=True
+                "media_player",
+                service,
+                {"entity_id": self._app_id if self._companion else self._source_id, **data},
+                blocking=True,
             )
             return
         if not self.available:
@@ -728,6 +793,25 @@ class TiviMuseRemoteDisplay(MediaPlayerEntity):
             return
         if not self._source:
             raise HomeAssistantError("No matching Nuvio or SmartTube media is active")
+        if self._companion:
+            commands = {
+                "media_play": "play",
+                "media_pause": "pause",
+                "media_stop": "stop",
+                "media_next_track": "next",
+                "media_previous_track": "previous",
+                "media_seek": "seek",
+            }
+            if service not in commands:
+                raise HomeAssistantError("Unsupported companion control")
+            extra = {}
+            if service == "media_seek":
+                value = data.get("seek_position")
+                if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                    raise HomeAssistantError("Invalid seek position")
+                extra["position_ms"] = int(value * 1000)
+            await self._companion.command(commands[service], source=self._source, **extra)
+            return
         await self.hass.services.async_call(
             "media_player",
             service,

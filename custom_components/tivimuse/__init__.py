@@ -81,7 +81,7 @@ async def async_reload_entry(hass, entry):
         if runtime.options.get(key) != entry.options.get(key)
     }
     if runtime.display and not changed.intersection(
-        {"combined_display", "source_entity", "app_entity"}
+        {"combined_display", "source_entity", "app_entity", "companion_enabled", "companion_port", "companion_token"}
     ):
         runtime.options = dict(entry.options)
         runtime.display.options = entry.options

@@ -28,8 +28,20 @@ jobs:
       - run: pip install -r requirements-test.txt
       - run: ruff check .
       - run: pytest -q
+  companion:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle -p companion-android :app:assembleRelease :app:testReleaseUnitTest
   release:
-    needs: [hacs, hassfest, tests]
+    needs: [hacs, hassfest, tests, companion]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -46,3 +58,5 @@ jobs:
           else
             gh release create "v$version" --target "$GITHUB_SHA" --title "TiviMuse $version" --notes-file CHANGELOG.md
           fi
+
+          gh release upload "v$version" downloads/TiviMuse-Companion-0.1.0.apk downloads/TiviMuse-Companion-0.1.0.apk.sha256 --clobber

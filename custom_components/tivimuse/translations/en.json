@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Connect to TiviMuse",
-        "description": "Enable local control in TiviMuse Settings â†’ Home Assistant, then enter its address, port and pairing key. Keep TiviMuse open while pairing.",
+        "description": "Enable local control in TiviMuse Settings \u00c3\u00a2\u00e2\u20ac\u00a0\u00e2\u20ac\u2122 Home Assistant, then enter its address, port and pairing key. Keep TiviMuse open while pairing.",
         "data": {
           "host": "Device hostname or IP address",
           "port": "Local API port",
@@ -80,13 +80,17 @@
           "fallback_logo": "Fallback app logo URL",
           "app_names_json": "App display names (JSON)",
           "app_logos_json": "App logo mapping (JSON)",
-          "app_artwork_profiles_json": "Per-app artwork order (JSON)"
+          "app_artwork_profiles_json": "Per-app artwork order (JSON)",
+          "companion_enabled": "Use TiviMuse Companion for app playback (no Cast)",
+          "companion_port": "Companion port",
+          "companion_token": "Companion pairing key"
         }
       }
     },
     "error": {
       "invalid_display_source": "Select the underlying Shield media players, not a TiviMuse or old display entity. Both selected entities must exist.",
-      "invalid_display_json": "Enter JSON objects for app names, logos and artwork profiles."
+      "invalid_display_json": "Enter JSON objects for app names, logos and artwork profiles.",
+      "invalid_companion": "Enter the companion pairing key shown on the Shield."
     }
   },
   "selector": {
