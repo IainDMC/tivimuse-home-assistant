@@ -80,7 +80,7 @@ public final class SessionService extends NotificationListenerService {
                 current = active;
                 PlaybackState state = current.getPlaybackState();
                 MediaMetadata metadata = current.getMetadata();
-                if (state == null || metadata == null || !current.getPlaybackState().equals(state)) continue;
+                if (state == null || metadata == null) continue;
                 if (state.getState() != PlaybackState.STATE_PLAYING && state.getState() != PlaybackState.STATE_PAUSED
                     && state.getState() != PlaybackState.STATE_BUFFERING) continue;
                 JSONObject item = new JSONObject();

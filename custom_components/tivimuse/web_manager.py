@@ -1,13 +1,13 @@
 """Authenticated browser handoff to the Shield Web Manager."""
 
 import re
+from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 from aiohttp import web
-from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components import frontend
+from homeassistant.components.http import HomeAssistantView, StaticPathConfig
 from homeassistant.components.http.const import KEY_HASS_USER
-from pathlib import Path
 
 from .api import TiviMuseError
 from .const import DOMAIN
